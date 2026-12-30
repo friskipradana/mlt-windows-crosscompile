@@ -28,7 +28,7 @@
 #
 # Usage: ./build-all-ubuntu.sh
 
-set -e
+set -eo pipefail
 
 PREFIX="$HOME/tools/win-deps"
 SRC="$HOME/tools/src"
@@ -985,47 +985,32 @@ PYEOF
   rm -rf build
   mkdir build && cd build
 
-  # FIX: Locate SDL.h dynamically (cache/layout can put SDL.h in include/SDL2, include/, or SDL2 source tree)
-  SDL_INCLUDE_FLAG="-I$PREFIX/include/SDL2"
-  SDL_H_FOUND=$(find "$PREFIX" -name "SDL.h" 2>/dev/null | head -1)
-  if [ -n "$SDL_H_FOUND" ]; then
-    SDL_INC_DIR=$(dirname "$SDL_H_FOUND")
-    echo "  [info] Found SDL.h at: $SDL_H_FOUND"
-    SDL_INCLUDE_FLAG="-I$SDL_INC_DIR"
-  elif [ -f "$SRC/SDL2-2.30.0/include/SDL.h" ]; then
-    echo "  [info] Using SDL.h from source tree: $SRC/SDL2-2.30.0/include/SDL.h"
-    SDL_INCLUDE_FLAG="-I$SRC/SDL2-2.30.0/include"
-  else
-    echo "  [WARN] SDL.h not found under $PREFIX or $SRC/SDL2-2.30.0/include"
-  fi
-
-  # FIX: Locate SDL2 import/static library dynamically so -lSDL2 always resolves
-  # Search specifically for .dll.a / .a import/static libs (NOT SDL2.dll first!)
-  SDL_LIB_DIR=""
-  SDL_LIB_NAME="SDL2"
+  # FIX: Locate SDL2 import/static library FIRST so we only include SDL.h if the lib actually exists!
+  SDL_INCLUDE_FLAG=""
+  SDL_LIB_FLAG=""
+  SDL_MOD_FLAG="-DMOD_SDL2=OFF"
   SDL_LIB_FOUND=$(find "$PREFIX" "$SRC/SDL2-2.30.0/build" -type f \( -name "libSDL2.dll.a" -o -name "libSDL2.a" -o -name "libSDL2-2.0.dll.a" -o -name "libSDL2-2.0.a" \) 2>/dev/null | head -1)
-  if [ -n "$SDL_LIB_FOUND" ]; then
+  SDL_H_FOUND=$(find "$PREFIX" "$SRC/SDL2-2.30.0/include" -type f -name "SDL.h" 2>/dev/null | head -1)
+
+  if [ -n "$SDL_LIB_FOUND" ] && [ -n "$SDL_H_FOUND" ]; then
+    SDL_INC_DIR=$(dirname "$SDL_H_FOUND")
     SDL_LIB_DIR=$(dirname "$SDL_LIB_FOUND")
-    local_base=$(basename "$SDL_LIB_FOUND")
-    SDL_LIB_NAME="${local_base#lib}"
-    SDL_LIB_NAME="${SDL_LIB_NAME%.dll.a}"
-    SDL_LIB_NAME="${SDL_LIB_NAME%.a}"
-    echo "  [info] Found SDL2 lib at: $SDL_LIB_FOUND (dir=$SDL_LIB_DIR, -l$SDL_LIB_NAME)"
-    SDL_LIB_FLAG="-L$SDL_LIB_DIR -l$SDL_LIB_NAME"
+    echo "  [info] SDL2 OK -> header=$SDL_H_FOUND, lib=$SDL_LIB_FOUND"
+    SDL_INCLUDE_FLAG="-I$SDL_INC_DIR -DSDL_MAIN_HANDLED"
+    SDL_LIB_FLAG="-L$SDL_LIB_DIR"
+    SDL_MOD_FLAG="-DMOD_SDL2=ON"
     # Ensure SDL2.dll is also present in $PREFIX/bin if it was only in SDL2 build tree
     SDL_DLL_FOUND=$(find "$PREFIX" "$SRC/SDL2-2.30.0/build" -type f -name "SDL2.dll" 2>/dev/null | head -1)
     if [ -n "$SDL_DLL_FOUND" ] && [ ! -f "$PREFIX/bin/SDL2.dll" ]; then
       cp -f "$SDL_DLL_FOUND" "$PREFIX/bin/"
     fi
-    # Patch src/melt/CMakeLists.txt so -lSDL2 is placed AFTER melt.c.obj in GNU ld link order
-    if [ -f "$SRC/mlt-win/src/melt/CMakeLists.txt" ] && ! grep -q "SDL_LIB_NAME_PATCH" "$SRC/mlt-win/src/melt/CMakeLists.txt"; then
-      echo "  [patch] appending -L$SDL_LIB_DIR -l$SDL_LIB_NAME to src/melt/CMakeLists.txt"
-      printf '\n# SDL_LIB_NAME_PATCH\ntarget_link_libraries(melt PRIVATE "-L%s" "-l%s")\n' "$SDL_LIB_DIR" "$SDL_LIB_NAME" >> "$SRC/mlt-win/src/melt/CMakeLists.txt"
+    # Patch src/melt/CMakeLists.txt using the EXACT full path to libSDL2.dll.a / libSDL2.a
+    if [ -f "$SRC/mlt-win/src/melt/CMakeLists.txt" ] && ! grep -q "SDL_LIB_FULLPATH_PATCH" "$SRC/mlt-win/src/melt/CMakeLists.txt"; then
+      echo "  [patch] linking melt directly to $SDL_LIB_FOUND"
+      printf '\n# SDL_LIB_FULLPATH_PATCH\ntarget_link_libraries(melt PRIVATE "%s")\n' "$SDL_LIB_FOUND" >> "$SRC/mlt-win/src/melt/CMakeLists.txt"
     fi
   else
-    echo "  [WARN] libSDL2.dll.a / libSDL2.a not found under $PREFIX or $SRC/SDL2-2.30.0/build"
-    find "$PREFIX" "$SRC/SDL2-2.30.0/build" -iname "*sdl2*" 2>/dev/null | head -30 || true
-    SDL_LIB_FLAG=""
+    echo "  [WARN] SDL2 incomplete (header=${SDL_H_FOUND:-MISSING}, lib=${SDL_LIB_FOUND:-MISSING}) -> disabling MOD_SDL2 and SDL.h for melt"
   fi
 
   # FIX: -static-libgcc -static-libstdc++ ditambahkan di EXE/SHARED linker
@@ -1058,8 +1043,8 @@ PYEOF
     -DBUILD_SHARED_LIBS=ON \
     -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
     -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY \
-    -DCMAKE_C_FLAGS="-I$PREFIX/include $SDL_INCLUDE_FLAG -DSDL_MAIN_HANDLED -pthread -static-libgcc" \
-    -DCMAKE_CXX_FLAGS="-I$PREFIX/include $SDL_INCLUDE_FLAG -DSDL_MAIN_HANDLED -pthread -static-libgcc -static-libstdc++" \
+    -DCMAKE_C_FLAGS="-I$PREFIX/include $SDL_INCLUDE_FLAG -pthread -static-libgcc" \
+    -DCMAKE_CXX_FLAGS="-I$PREFIX/include $SDL_INCLUDE_FLAG -pthread -static-libgcc -static-libstdc++" \
     -DCMAKE_EXE_LINKER_FLAGS="-L$PREFIX/lib $SDL_LIB_FLAG -lwinpthread -lfnmatchcompat -static-libgcc -static-libstdc++ -mconsole" \
     -DCMAKE_SHARED_LINKER_FLAGS="-L$PREFIX/lib -lwinpthread -lfnmatchcompat -static-libgcc -static-libstdc++" \
     -DCMAKE_THREAD_LIBS_INIT="-lwinpthread" \
@@ -1087,6 +1072,7 @@ PYEOF
     -DMOD_VORBIS=OFF \
     -DMOD_RTAUDIO=OFF \
     -DMOD_SDL=OFF \
+    $SDL_MOD_FLAG \
     -DMOD_XINE=OFF \
     -DMOD_LUMAS=OFF \
     -DMOD_SWIG=OFF \
