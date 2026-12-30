@@ -701,6 +701,12 @@ build_sdl2() {
     https://github.com/libsdl-org/SDL/releases/download/release-2.30.0/SDL2-2.30.0.tar.gz \
     SDL2-2.30.0.tar.gz
   [ -d SDL2-2.30.0 ] || tar -xzf SDL2-2.30.0.tar.gz
+  # Cache guard: if .build_done exists from an older cache but libSDL2 is missing, rebuild it
+  if [ -f "$SRC/SDL2-2.30.0/.build_done" ] && [ -z "$(find "$PREFIX" -name "libSDL2.dll.a" -o -name "libSDL2.a" 2>/dev/null | head -1)" ]; then
+    echo "  [info] SDL2 .build_done ada di cache tapi libSDL2.dll.a/libSDL2.a tidak ada di $PREFIX, rebuild SDL2..."
+    rm -f "$SRC/SDL2-2.30.0/.build_done"
+    rm -rf "$SRC/SDL2-2.30.0/build"
+  fi
   cmake_build SDL2-2.30.0
   echo "[OK] SDL2"
 }
@@ -994,20 +1000,31 @@ PYEOF
   fi
 
   # FIX: Locate SDL2 import/static library dynamically so -lSDL2 always resolves
-  SDL_LIB_FLAG="-L$PREFIX/lib -lSDL2"
-  SDL_LIB_FOUND=$(find "$PREFIX" "$SRC/SDL2-2.30.0/build" \( -name "libSDL2.dll.a" -o -name "libSDL2.a" -o -name "SDL2.dll" \) 2>/dev/null | head -1)
+  # Search specifically for .dll.a / .a import/static libs (NOT SDL2.dll first!)
+  SDL_LIB_DIR=""
+  SDL_LIB_NAME="SDL2"
+  SDL_LIB_FOUND=$(find "$PREFIX" "$SRC/SDL2-2.30.0/build" -type f \( -name "libSDL2.dll.a" -o -name "libSDL2.a" -o -name "libSDL2-2.0.dll.a" -o -name "libSDL2-2.0.a" \) 2>/dev/null | head -1)
   if [ -n "$SDL_LIB_FOUND" ]; then
     SDL_LIB_DIR=$(dirname "$SDL_LIB_FOUND")
-    echo "  [info] Found SDL2 lib at: $SDL_LIB_FOUND"
-    SDL_LIB_FLAG="-L$SDL_LIB_DIR -lSDL2"
+    local_base=$(basename "$SDL_LIB_FOUND")
+    SDL_LIB_NAME="${local_base#lib}"
+    SDL_LIB_NAME="${SDL_LIB_NAME%.dll.a}"
+    SDL_LIB_NAME="${SDL_LIB_NAME%.a}"
+    echo "  [info] Found SDL2 lib at: $SDL_LIB_FOUND (dir=$SDL_LIB_DIR, -l$SDL_LIB_NAME)"
+    SDL_LIB_FLAG="-L$SDL_LIB_DIR -l$SDL_LIB_NAME"
     # Ensure SDL2.dll is also present in $PREFIX/bin if it was only in SDL2 build tree
-    if [ -f "$SDL_LIB_DIR/SDL2.dll" ] && [ ! -f "$PREFIX/bin/SDL2.dll" ]; then
-      cp -f "$SDL_LIB_DIR/SDL2.dll" "$PREFIX/bin/"
+    SDL_DLL_FOUND=$(find "$PREFIX" "$SRC/SDL2-2.30.0/build" -type f -name "SDL2.dll" 2>/dev/null | head -1)
+    if [ -n "$SDL_DLL_FOUND" ] && [ ! -f "$PREFIX/bin/SDL2.dll" ]; then
+      cp -f "$SDL_DLL_FOUND" "$PREFIX/bin/"
+    fi
+    # Patch src/melt/CMakeLists.txt so -lSDL2 is placed AFTER melt.c.obj in GNU ld link order
+    if [ -f "$SRC/mlt-win/src/melt/CMakeLists.txt" ] && ! grep -q "SDL_LIB_NAME_PATCH" "$SRC/mlt-win/src/melt/CMakeLists.txt"; then
+      echo "  [patch] appending -L$SDL_LIB_DIR -l$SDL_LIB_NAME to src/melt/CMakeLists.txt"
+      printf '\n# SDL_LIB_NAME_PATCH\ntarget_link_libraries(melt PRIVATE "-L%s" "-l%s")\n' "$SDL_LIB_DIR" "$SDL_LIB_NAME" >> "$SRC/mlt-win/src/melt/CMakeLists.txt"
     fi
   else
-    echo "  [WARN] libSDL2 not found under $PREFIX or $SRC/SDL2-2.30.0/build; checking SDL2 build output"
-    ls -la "$PREFIX/lib" | grep -i sdl || true
-    ls -la "$PREFIX/bin" | grep -i sdl || true
+    echo "  [WARN] libSDL2.dll.a / libSDL2.a not found under $PREFIX or $SRC/SDL2-2.30.0/build"
+    find "$PREFIX" "$SRC/SDL2-2.30.0/build" -iname "*sdl2*" 2>/dev/null | head -30 || true
     SDL_LIB_FLAG=""
   fi
 
