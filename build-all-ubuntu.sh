@@ -993,6 +993,24 @@ PYEOF
     echo "  [WARN] SDL.h not found under $PREFIX or $SRC/SDL2-2.30.0/include"
   fi
 
+  # FIX: Locate SDL2 import/static library dynamically so -lSDL2 always resolves
+  SDL_LIB_FLAG="-L$PREFIX/lib -lSDL2"
+  SDL_LIB_FOUND=$(find "$PREFIX" "$SRC/SDL2-2.30.0/build" \( -name "libSDL2.dll.a" -o -name "libSDL2.a" -o -name "SDL2.dll" \) 2>/dev/null | head -1)
+  if [ -n "$SDL_LIB_FOUND" ]; then
+    SDL_LIB_DIR=$(dirname "$SDL_LIB_FOUND")
+    echo "  [info] Found SDL2 lib at: $SDL_LIB_FOUND"
+    SDL_LIB_FLAG="-L$SDL_LIB_DIR -lSDL2"
+    # Ensure SDL2.dll is also present in $PREFIX/bin if it was only in SDL2 build tree
+    if [ -f "$SDL_LIB_DIR/SDL2.dll" ] && [ ! -f "$PREFIX/bin/SDL2.dll" ]; then
+      cp -f "$SDL_LIB_DIR/SDL2.dll" "$PREFIX/bin/"
+    fi
+  else
+    echo "  [WARN] libSDL2 not found under $PREFIX or $SRC/SDL2-2.30.0/build; checking SDL2 build output"
+    ls -la "$PREFIX/lib" | grep -i sdl || true
+    ls -la "$PREFIX/bin" | grep -i sdl || true
+    SDL_LIB_FLAG=""
+  fi
+
   # FIX: -static-libgcc -static-libstdc++ ditambahkan di EXE/SHARED linker
   # flags -- ini adalah PENYEBAB UTAMA melt.exe "diam total" di Ubuntu.
   # Tanpa flag ini, melt.exe & semua DLL modul MLT dynamic-link ke
@@ -1025,7 +1043,7 @@ PYEOF
     -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY \
     -DCMAKE_C_FLAGS="-I$PREFIX/include $SDL_INCLUDE_FLAG -DSDL_MAIN_HANDLED -pthread -static-libgcc" \
     -DCMAKE_CXX_FLAGS="-I$PREFIX/include $SDL_INCLUDE_FLAG -DSDL_MAIN_HANDLED -pthread -static-libgcc -static-libstdc++" \
-    -DCMAKE_EXE_LINKER_FLAGS="-L$PREFIX/lib -lSDL2 -lwinpthread -lfnmatchcompat -static-libgcc -static-libstdc++ -mconsole" \
+    -DCMAKE_EXE_LINKER_FLAGS="-L$PREFIX/lib $SDL_LIB_FLAG -lwinpthread -lfnmatchcompat -static-libgcc -static-libstdc++ -mconsole" \
     -DCMAKE_SHARED_LINKER_FLAGS="-L$PREFIX/lib -lwinpthread -lfnmatchcompat -static-libgcc -static-libstdc++" \
     -DCMAKE_THREAD_LIBS_INIT="-lwinpthread" \
     -DCMAKE_HAVE_THREADS_LIBRARY=ON \
