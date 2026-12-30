@@ -85,9 +85,7 @@ jobs:
           path: |
             ~/tools/win-deps
             ~/tools/src
-          key: mlt-deps-v4-${{ runner.os }}-${{ hashFiles('build-all-ubuntu.sh') }}
-          restore-keys: |
-            mlt-deps-v4-${{ runner.os }}-
+          key: mlt-deps-${{ runner.os }}-${{ hashFiles('build-all-ubuntu.sh') }}
 
       # ─────────────────────────────────────────────
       # 5. Init dirs (hanya kalau cache miss)
