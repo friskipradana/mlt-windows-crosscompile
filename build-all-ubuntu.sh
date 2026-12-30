@@ -935,6 +935,47 @@ build_mlt() {
   fi
 
   cd mlt-win
+
+  # FIX (mingw-w64 winpthreads + MLT 7):
+  # pthread_time.h di mingw-w64 modern sudah mendefinisikan nanosleep(),
+  # sehingga definisi fallback di src/win32/win32.c bentrok (redefinition).
+  # Guard definisi nanosleep() jika WINPTHREAD_NANOSLEEP_DECL sudah ada.
+  if [ -f src/win32/win32.c ] && ! grep -q "WINPTHREAD_NANOSLEEP_DECL" src/win32/win32.c; then
+    echo "  [patch] guarding duplicate nanosleep() in src/win32/win32.c"
+    python3 - << 'PYEOF'
+import pathlib, re
+p = pathlib.Path("src/win32/win32.c")
+text = p.read_text()
+m = re.search(r'(?m)^int\s+nanosleep\s*\([^)]*\)\s*\{', text)
+if m:
+    start = m.start()
+    depth = 0
+    end = None
+    for i in range(m.end() - 1, len(text)):
+        if text[i] == '{':
+            depth += 1
+        elif text[i] == '}':
+            depth -= 1
+            if depth == 0:
+                end = i + 1
+                break
+    if end is not None:
+        patched = (
+            text[:start]
+            + "#ifndef WINPTHREAD_NANOSLEEP_DECL\n"
+            + text[start:end]
+            + "\n#endif\n"
+            + text[end:]
+        )
+        p.write_text(patched)
+        print("  [patch] nanosleep() guarded OK")
+    else:
+        print("  [warn] could not find matching closing brace for nanosleep()")
+else:
+    print("  [info] nanosleep() definition not found in src/win32/win32.c")
+PYEOF
+  fi
+
   rm -rf build
   mkdir build && cd build
 
