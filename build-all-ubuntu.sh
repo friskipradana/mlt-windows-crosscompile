@@ -689,6 +689,7 @@ build_ffmpeg() {
       --disable-static \
       --enable-gpl \
       --enable-libx264 \
+      --disable-doc \
       --pkg-config=pkg-config \
       --pkg-config-flags="--define-prefix" \
       --extra-cflags="-I$PREFIX/include -static-libgcc" \
