@@ -907,7 +907,7 @@ SRCEOF
 # lokasi build-time berbeda dengan lokasi install-time, yang bikin fallback
 # copy jadi tidak reliable untuk cross-compile Windows. v6 pakai folder
 # polos (lib/mlt, share/mlt) tanpa versi -- jauh lebih sederhana & terbukti.
-MLT_TAG="v6.26.1"
+MLT_TAG="v7.30.0"
 
 build_mlt() {
   echo ">>> Building MLT ($MLT_TAG)..."
@@ -976,8 +976,13 @@ build_mlt() {
     -DMLT_BUILD_MELT=ON \
     -DMLT_BUILD_TESTS=OFF \
     -DMLT_BUILD_EXAMPLES=OFF \
+    -DWINDOWS_DEPLOY=OFF \
+    -DMOD_QT5=OFF \
     -DMOD_QT6=OFF \
-    -DMOD_QT=OFF \
+    -DMOD_GLAXNIMATE=OFF \
+    -DMOD_GLAXNIMATE_QT6=OFF \
+    -DMOD_OPENCV=OFF \
+    -DMOD_SPATIALAUDIO=OFF \
     -DMOD_MOVIT=OFF \
     -DMOD_FREI0R=OFF \
     -DMOD_GDK=OFF \
@@ -1040,7 +1045,7 @@ build_mlt() {
 
   # =========================
   # FALLBACK FINAL FIX
-  # v6 pakai folder POLOS tanpa versi: lib/mlt, share/mlt
+  # v7 pakai folder ber-versi: lib/mlt-7, share/mlt-7
   # =========================
 
   echo ">>> FALLBACK: melt.exe"
@@ -1061,21 +1066,19 @@ build_mlt() {
   done
 
   echo ">>> Modules (cek hasil 'make install' normal dulu)"
-  mkdir -p "$PREFIX/lib/mlt"
-  DLL_COUNT=$(find "$PREFIX/lib/mlt" -name "*.dll" 2>/dev/null | wc -l)
+  mkdir -p "$PREFIX/lib/mlt-7"
+  DLL_COUNT=$(find "$PREFIX/lib/mlt-7" -name "*.dll" 2>/dev/null | wc -l)
 
   if [ "$DLL_COUNT" -gt 0 ]; then
-    echo "  [OK] make install sudah taruh $DLL_COUNT modul di \$PREFIX/lib/mlt, skip fallback"
+    echo "  [OK] make install sudah taruh $DLL_COUNT modul di \$PREFIX/lib/mlt-7, skip fallback"
   else
-    echo "  [WARN] \$PREFIX/lib/mlt kosong setelah make install, coba FALLBACK..."
+    echo "  [WARN] \$PREFIX/lib/mlt-7 kosong setelah make install, coba FALLBACK..."
 
-    # FIX: perluas pencarian -- sebelumnya cuma cari path persis "*/lib/mlt"
-    # yang bisa saja tidak cocok dengan struktur build tree v6.26.1. Coba
-    # beberapa lokasi umum dulu, urutan dari yang paling spesifik.
     MODULES_SRC=""
     for candidate in \
-      "$SRC/mlt-win/build/out/lib/mlt" \
-      "$(find "$SRC/mlt-win/build" -maxdepth 5 -type d -path "*/lib/mlt" 2>/dev/null | head -1)" \
+      "$SRC/mlt-win/build/out/lib/mlt-7" \
+      "$(find "$SRC/mlt-win/build" -maxdepth 5 -type d -path "*/lib/mlt-7" 2>/dev/null | head -1)" \
+      "$(find "$SRC/mlt-win/build" -maxdepth 5 -type d -name "mlt-7" 2>/dev/null | head -1)" \
       "$(find "$SRC/mlt-win/build" -maxdepth 5 -type d -name "mlt" 2>/dev/null | head -1)"
     do
       if [ -n "$candidate" ] && [ -d "$candidate" ] && [ -n "$(find "$candidate" -maxdepth 1 -name '*.dll' 2>/dev/null)" ]; then
@@ -1087,33 +1090,24 @@ build_mlt() {
     if [ -n "$MODULES_SRC" ]; then
       echo "  [info] Ketemu modul di: $MODULES_SRC"
       find "$MODULES_SRC" -maxdepth 1 -name "*.dll" | while read dll; do
-        cp "$dll" "$PREFIX/lib/mlt/"
+        cp "$dll" "$PREFIX/lib/mlt-7/"
         echo "  [copied] $(basename "$dll")"
       done
     else
-      # FIX: fallback terakhir -- cari LANGSUNG semua .dll di seluruh build
-      # tree yang namanya berpola modul MLT (mlt*.dll), TAPI kecualikan
-      # libmlt-*.dll / libmlt++-*.dll (itu core library, sudah di-handle
-      # terpisah di atas), supaya tidak salah copy core lib sebagai modul.
       echo "  [WARN] Lokasi standar tidak ketemu, coba pencarian broad di seluruh build tree..."
       find "$SRC/mlt-win/build" -iname "mlt*.dll" ! -iname "libmlt*.dll" 2>/dev/null | while read dll; do
-        cp "$dll" "$PREFIX/lib/mlt/"
+        cp "$dll" "$PREFIX/lib/mlt-7/"
         echo "  [copied, broad-search] $(basename "$dll")"
       done
     fi
 
-    DLL_COUNT=$(find "$PREFIX/lib/mlt" -name "*.dll" 2>/dev/null | wc -l)
+    DLL_COUNT=$(find "$PREFIX/lib/mlt-7" -name "*.dll" 2>/dev/null | wc -l)
   fi
 
-  echo "  [OK] modules: $DLL_COUNT dll di \$PREFIX/lib/mlt"
+  echo "  [OK] modules: $DLL_COUNT dll di \$PREFIX/lib/mlt-7"
 
-  # FIX: JANGAN lanjut diam-diam kalau modul 0. Tanpa modul, melt.exe akan
-  # start tapi semua producer/consumer/filter (avformat, sdl2, xml, dst)
-  # tidak akan ke-load -- build kelihatan "sukses" tapi output-nya rusak
-  # total. Gagal keras di sini + dump debug info supaya ketahuan dari log,
-  # bukan ketahuan belakangan pas user buka folder lib/ di Windows.
   if [ "$DLL_COUNT" -eq 0 ]; then
-    echo "❌ TIDAK ADA modul MLT yang ke-copy ke \$PREFIX/lib/mlt!"
+    echo "❌ TIDAK ADA modul MLT yang ke-copy ke \$PREFIX/lib/mlt-7!"
     echo ""
     echo "=== DEBUG: semua .dll yang ketemu di build tree ==="
     find "$SRC/mlt-win/build" -iname "*.dll" 2>/dev/null | sort
@@ -1124,34 +1118,32 @@ build_mlt() {
   fi
 
   echo ">>> FALLBACK: share (cari folder 'profiles' langsung, paling reliable)"
-  mkdir -p "$PREFIX/share/mlt"
-  PROFILES_DIR=$(find "$SRC/mlt-win/build" -type d -name "profiles" 2>/dev/null | head -1)
-  if [ -n "$PROFILES_DIR" ]; then
-    SHARE_SRC=$(dirname "$PROFILES_DIR")
-    cp -r "$SHARE_SRC/"* "$PREFIX/share/mlt/" 2>/dev/null || true
-    echo "  [OK] share dari: $SHARE_SRC"
+  mkdir -p "$PREFIX/share/mlt-7"
+  if [ -d "$PREFIX/share/mlt-7/profiles" ]; then
+    echo "  [OK] make install sudah taruh share/mlt-7/profiles"
   else
-    echo "  [WARN] folder 'profiles' tidak ditemukan, coba path lama..."
-    if [ -d "$SRC/mlt-win/build/out/share/mlt" ]; then
-      cp -r "$SRC/mlt-win/build/out/share/mlt/"* "$PREFIX/share/mlt/" 2>/dev/null || true
+    PROFILES_DIR=$(find "$SRC/mlt-win/build" -type d -name "profiles" 2>/dev/null | head -1)
+    if [ -n "$PROFILES_DIR" ]; then
+      SHARE_SRC=$(dirname "$PROFILES_DIR")
+      cp -r "$SHARE_SRC/"* "$PREFIX/share/mlt-7/" 2>/dev/null || true
+      echo "  [OK] share dari: $SHARE_SRC"
+    else
+      echo "  [WARN] folder 'profiles' tidak ditemukan, coba path lama..."
+      if [ -d "$SRC/mlt-win/build/out/share/mlt-7" ]; then
+        cp -r "$SRC/mlt-win/build/out/share/mlt-7/"* "$PREFIX/share/mlt-7/" 2>/dev/null || true
+      fi
     fi
   fi
-  ITEM_COUNT=$(find "$PREFIX/share/mlt" -mindepth 1 2>/dev/null | wc -l)
-  echo "  [OK] share: $ITEM_COUNT items di \$PREFIX/share/mlt"
+  ITEM_COUNT=$(find "$PREFIX/share/mlt-7" -mindepth 1 2>/dev/null | wc -l)
+  echo "  [OK] share: $ITEM_COUNT items di \$PREFIX/share/mlt-7"
 
-  # FIX: sama seperti modul lib/mlt -- JANGAN lanjut diam-diam kalau share
-  # kosong. Yang paling kritis adalah folder profiles/ (PAL, NTSC, dll)
-  # karena tanpa itu melt.exe tidak bisa resolve video profile default dan
-  # akan gagal start / gagal proses. Cek keberadaan profiles secara spesifik,
-  # bukan cuma ITEM_COUNT umum (yang bisa saja >0 dari file lain tapi
-  # profiles-nya sendiri tetap hilang).
-  if [ "$ITEM_COUNT" -eq 0 ] || [ ! -d "$PREFIX/share/mlt/profiles" ]; then
-    echo "❌ \$PREFIX/share/mlt kosong atau folder 'profiles' tidak ada!"
+  if [ "$ITEM_COUNT" -eq 0 ] || [ ! -d "$PREFIX/share/mlt-7/profiles" ]; then
+    echo "❌ \$PREFIX/share/mlt-7 kosong atau folder 'profiles' tidak ada!"
     echo ""
     echo "=== DEBUG: semua folder 'profiles' yang ketemu di build tree ==="
     find "$SRC/mlt-win/build" -type d -name "profiles" 2>/dev/null
-    echo "=== DEBUG: isi \$PREFIX/share/mlt saat ini ==="
-    find "$PREFIX/share/mlt" -mindepth 1 2>/dev/null | head -20
+    echo "=== DEBUG: isi \$PREFIX/share/mlt-7 saat ini ==="
+    find "$PREFIX/share/mlt-7" -mindepth 1 2>/dev/null | head -20
     echo "===================================================="
     echo ""
     echo "Build MLT akan dianggap GAGAL karena tanpa profiles, melt.exe tidak bisa jalan."
@@ -1175,8 +1167,8 @@ build_mlt() {
   fi
 
   echo "✅ melt.exe: $MELT_PATH"
-  echo "✅ modules: $(ls $PREFIX/lib/mlt 2>/dev/null | wc -l)"
-  echo "✅ share: $(ls $PREFIX/share/mlt 2>/dev/null | wc -l)"
+  echo "✅ modules: $(ls $PREFIX/lib/mlt-7 2>/dev/null | wc -l)"
+  echo "✅ share: $(ls $PREFIX/share/mlt-7 2>/dev/null | wc -l)"
 
   # FIX BARU: dump dependency DLL dari melt.exe pakai objdump, supaya kalau
   # ternyata masih ada DLL yang tidak ke-cover setelah static-link fix di
@@ -1214,7 +1206,7 @@ build_mlt() {
 generate_run_melt_script() {
   echo ">>> Generating run_melt.ps1..."
   cat > "$PREFIX/run_melt.ps1" << 'EOF'
-# run_melt.ps1 (auto-generated by build-all-ubuntu.sh, MLT v6)
+# run_melt.ps1 (auto-generated by build-all-ubuntu.sh, MLT v7)
 # PowerShell script untuk menjalankan melt.exe dengan environment MLT yang benar
 
 # FIX: resolve MLT_HOME ke ABSOLUTE path lewat Resolve-Path, bukan cuma
@@ -1250,9 +1242,9 @@ if (-not $MeltExe) {
 # sesi PowerShell lama. Env var permanen yang nyangkut dari percobaan
 # sebelumnya adalah penyebab paling umum "no plugins found in <path lama>"
 # padahal folder project sudah pindah/benar.
-$env:MLT_REPOSITORY    = "$env:MLT_HOME\lib\mlt"
-$env:MLT_DATA           = "$env:MLT_HOME\share\mlt"
-$env:MLT_PROFILES_PATH  = "$env:MLT_HOME\share\mlt\profiles"
+$env:MLT_REPOSITORY    = "$env:MLT_HOME\lib\mlt-7"
+$env:MLT_DATA           = "$env:MLT_HOME\share\mlt-7"
+$env:MLT_PROFILES_PATH  = "$env:MLT_HOME\share\mlt-7\profiles"
 
 $MeltDir = Split-Path $MeltExe -Parent
 $env:PATH = "$MeltDir;$env:MLT_HOME\bin;$env:MLT_HOME;$env:PATH"
@@ -1271,9 +1263,9 @@ Write-Host "============================================================" -Foreg
 
 if (-not (Test-Path $env:MLT_REPOSITORY)) {
     Write-Host "[ERROR] MLT_REPOSITORY tidak ditemukan: $env:MLT_REPOSITORY" -ForegroundColor Red
-    Write-Host "  Folder lib\mlt tidak ada di lokasi yang barusan di-resolve di atas."
+    Write-Host "  Folder lib\mlt-7 tidak ada di lokasi yang barusan di-resolve di atas."
     Write-Host "  Cek ulang: apakah folder ini benar hasil extract zip yang LENGKAP"
-    Write-Host "  (harus ada melt.exe/bin\melt.exe, lib\mlt\*.dll, share\mlt\profiles)?"
+    Write-Host "  (harus ada melt.exe/bin\melt.exe, lib\mlt-7\*.dll, share\mlt-7\profiles)?"
     exit 1
 }
 
@@ -1315,7 +1307,7 @@ if ($ExitCode -eq -1073741515 -or $ExitCode -eq 3221225781) {
     Write-Host ""
     Write-Host "[ERROR] melt.exe gagal start: STATUS_DLL_NOT_FOUND (0xC0000135)" -ForegroundColor Red
     Write-Host "  Salah satu DLL dependency tidak ketemu. Cek folder ini sudah berisi" 
-    Write-Host "  semua .dll runtime (bukan cuma libmlt-6.dll/libmlt++-3.dll), atau"
+    Write-Host "  semua .dll runtime (bukan cuma libmlt-7.dll/libmlt++-7.dll), atau"
     Write-Host "  pakai tool 'Dependencies' (github.com/lucasg/Dependencies) untuk"
     Write-Host "  identifikasi DLL mana yang hilang."
 }

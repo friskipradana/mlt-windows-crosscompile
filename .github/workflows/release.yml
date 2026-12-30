@@ -85,9 +85,9 @@ jobs:
           path: |
             ~/tools/win-deps
             ~/tools/src
-          key: mlt-deps-v3-${{ runner.os }}-${{ hashFiles('build-all-ubuntu.sh') }}
+          key: mlt-deps-v4-${{ runner.os }}-${{ hashFiles('build-all-ubuntu.sh') }}
           restore-keys: |
-            mlt-deps-v3-${{ runner.os }}-
+            mlt-deps-v4-${{ runner.os }}-
 
       # ─────────────────────────────────────────────
       # 5. Init dirs (hanya kalau cache miss)
@@ -162,21 +162,21 @@ jobs:
           ls "$PREFIX/bin/"*.dll | wc -l
 
           echo "=== MLT modules ==="
-          MOD_COUNT=$(find "$PREFIX/lib/mlt" -maxdepth 1 -name "*.dll" 2>/dev/null | wc -l)
+          MOD_COUNT=$(find "$PREFIX/lib/mlt-7" -maxdepth 1 -name "*.dll" 2>/dev/null | wc -l)
           echo "Jumlah modul DLL: $MOD_COUNT"
           if [ "$MOD_COUNT" -eq 0 ]; then
-            echo "❌ lib/mlt KOSONG -- melt.exe tidak akan bisa load modul apapun!"
-            find "$PREFIX/lib/mlt" -type f 2>/dev/null || echo "(folder lib/mlt tidak ada sama sekali)"
+            echo "❌ lib/mlt-7 KOSONG -- melt.exe tidak akan bisa load modul apapun!"
+            find "$PREFIX/lib/mlt-7" -type f 2>/dev/null || echo "(folder lib/mlt-7 tidak ada sama sekali)"
             exit 1
           fi
-          ls "$PREFIX/lib/mlt/"
+          ls "$PREFIX/lib/mlt-7/"
 
           echo "=== MLT share/profiles ==="
-          if [ ! -d "$PREFIX/share/mlt/profiles" ]; then
-            echo "❌ share/mlt/profiles tidak ditemukan!"
+          if [ ! -d "$PREFIX/share/mlt-7/profiles" ]; then
+            echo "❌ share/mlt-7/profiles tidak ditemukan!"
             exit 1
           fi
-          ls "$PREFIX/share/mlt/"
+          ls "$PREFIX/share/mlt-7/"
 
           echo "=== run_melt.ps1 dari build script ==="
           ls -lh "$PREFIX/run_melt.ps1" || { echo "❌ run_melt.ps1 tidak ditemukan di \$PREFIX!"; exit 1; }
@@ -222,9 +222,9 @@ jobs:
           PREFIX="$HOME/tools/win-deps"
           export WINEDEBUG=-all
           export WINEARCH=win64
-          export MLT_REPOSITORY="$PREFIX/lib/mlt"
-          export MLT_DATA="$PREFIX/share/mlt"
-          export MLT_PROFILES_PATH="$PREFIX/share/mlt/profiles"
+          export MLT_REPOSITORY="$PREFIX/lib/mlt-7"
+          export MLT_DATA="$PREFIX/share/mlt-7"
+          export MLT_PROFILES_PATH="$PREFIX/share/mlt-7/profiles"
           export WINEPATH="$PREFIX/bin"
 
           echo "=== melt -version ==="
@@ -233,7 +233,7 @@ jobs:
           echo "=== melt -query consumers (cek modul ke-load) ==="
           wine "$PREFIX/bin/melt.exe" -query "consumers" 2>&1 | tee /tmp/melt-query.log
           if ! grep -qi "avformat" /tmp/melt-query.log; then
-            echo "❌ Modul avformat tidak ke-load -- cek dependency FFmpeg DLL di lib/mlt/"
+            echo "❌ Modul avformat tidak ke-load -- cek dependency FFmpeg DLL di lib/mlt-7/"
             exit 1
           fi
           echo "✅ melt.exe berhasil start dan modul ter-load di Wine"
@@ -262,7 +262,7 @@ jobs:
           rm -rf "$OUT"
           rm -f "$ZIP"
 
-          mkdir -p "$OUT/bin" "$OUT/lib/mlt" "$OUT/share"
+          mkdir -p "$OUT/bin" "$OUT/lib/mlt-7" "$OUT/share"
 
           # FIX (root cause "no plugins found di path yang salah"): MLT di
           # Windows menghitung ULANG prefix-nya sendiri dari lokasi melt.exe
@@ -280,12 +280,12 @@ jobs:
 
           # lib/mlt: MLT module DLLs -- FIX: copy dari $PREFIX/lib/mlt,
           # lokasi asli hasil install, bukan dari $PREFIX/bin.
-          cp "$PREFIX/lib/mlt/"*.dll "$OUT/lib/mlt/"
+          cp "$PREFIX/lib/mlt-7/"*.dll "$OUT/lib/mlt-7/"
 
-          MOD_COUNT=$(find "$OUT/lib/mlt" -maxdepth 1 -name "*.dll" | wc -l)
+          MOD_COUNT=$(find "$OUT/lib/mlt-7" -maxdepth 1 -name "*.dll" | wc -l)
           echo ">>> Modul yang ke-copy ke package: $MOD_COUNT"
           if [ "$MOD_COUNT" -eq 0 ]; then
-            echo "❌ Tidak ada modul ke-copy ke \$OUT/lib/mlt! Package dibatalkan."
+            echo "❌ Tidak ada modul ke-copy ke \$OUT/lib/mlt-7! Package dibatalkan."
             exit 1
           fi
 
@@ -295,10 +295,10 @@ jobs:
           find "$PREFIX/bin" -maxdepth 1 -name "*.dll" -exec cp {} "$OUT/bin/" \;
 
           # share
-          if [ -d "$PREFIX/share/mlt" ]; then
-            cp -r "$PREFIX/share/mlt" "$OUT/share/"
+          if [ -d "$PREFIX/share/mlt-7" ]; then
+            cp -r "$PREFIX/share/mlt-7" "$OUT/share/"
           else
-            echo "❌ \$PREFIX/share/mlt tidak ditemukan! Package dibatalkan."
+            echo "❌ \$PREFIX/share/mlt-7 tidak ditemukan! Package dibatalkan."
             exit 1
           fi
 
@@ -333,11 +333,11 @@ jobs:
           echo "=== Isi ZIP ==="
           unzip -l "$ZIP"
 
-          echo "=== Sanity check: pastikan lib/mlt/*.dll ada di dalam ZIP ==="
-          ZIP_MOD_COUNT=$(unzip -l "$ZIP" | grep -c "lib/mlt/.*\.dll")
+          echo "=== Sanity check: pastikan lib/mlt-7/*.dll ada di dalam ZIP ==="
+          ZIP_MOD_COUNT=$(unzip -l "$ZIP" | grep -c "lib/mlt-7/.*\.dll")
           echo "Modul di dalam ZIP: $ZIP_MOD_COUNT"
           if [ "$ZIP_MOD_COUNT" -eq 0 ]; then
-            echo "❌ ZIP tidak berisi modul apapun di lib/mlt/!"
+            echo "❌ ZIP tidak berisi modul apapun di lib/mlt-7/!"
             exit 1
           fi
 
