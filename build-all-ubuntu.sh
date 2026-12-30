@@ -979,6 +979,20 @@ PYEOF
   rm -rf build
   mkdir build && cd build
 
+  # FIX: Locate SDL.h dynamically (cache/layout can put SDL.h in include/SDL2, include/, or SDL2 source tree)
+  SDL_INCLUDE_FLAG="-I$PREFIX/include/SDL2"
+  SDL_H_FOUND=$(find "$PREFIX" -name "SDL.h" 2>/dev/null | head -1)
+  if [ -n "$SDL_H_FOUND" ]; then
+    SDL_INC_DIR=$(dirname "$SDL_H_FOUND")
+    echo "  [info] Found SDL.h at: $SDL_H_FOUND"
+    SDL_INCLUDE_FLAG="-I$SDL_INC_DIR"
+  elif [ -f "$SRC/SDL2-2.30.0/include/SDL.h" ]; then
+    echo "  [info] Using SDL.h from source tree: $SRC/SDL2-2.30.0/include/SDL.h"
+    SDL_INCLUDE_FLAG="-I$SRC/SDL2-2.30.0/include"
+  else
+    echo "  [WARN] SDL.h not found under $PREFIX or $SRC/SDL2-2.30.0/include"
+  fi
+
   # FIX: -static-libgcc -static-libstdc++ ditambahkan di EXE/SHARED linker
   # flags -- ini adalah PENYEBAB UTAMA melt.exe "diam total" di Ubuntu.
   # Tanpa flag ini, melt.exe & semua DLL modul MLT dynamic-link ke
@@ -1009,8 +1023,8 @@ PYEOF
     -DBUILD_SHARED_LIBS=ON \
     -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
     -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY \
-    -DCMAKE_C_FLAGS="-I$PREFIX/include -I$PREFIX/include/SDL2 -pthread -static-libgcc" \
-    -DCMAKE_CXX_FLAGS="-I$PREFIX/include -I$PREFIX/include/SDL2 -pthread -static-libgcc -static-libstdc++" \
+    -DCMAKE_C_FLAGS="-I$PREFIX/include $SDL_INCLUDE_FLAG -pthread -static-libgcc" \
+    -DCMAKE_CXX_FLAGS="-I$PREFIX/include $SDL_INCLUDE_FLAG -pthread -static-libgcc -static-libstdc++" \
     -DCMAKE_EXE_LINKER_FLAGS="-L$PREFIX/lib -lwinpthread -lfnmatchcompat -static-libgcc -static-libstdc++ -mconsole" \
     -DCMAKE_SHARED_LINKER_FLAGS="-L$PREFIX/lib -lwinpthread -lfnmatchcompat -static-libgcc -static-libstdc++" \
     -DCMAKE_THREAD_LIBS_INIT="-lwinpthread" \
