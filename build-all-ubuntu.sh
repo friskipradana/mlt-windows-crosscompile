@@ -1023,9 +1023,9 @@ PYEOF
     -DBUILD_SHARED_LIBS=ON \
     -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
     -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY \
-    -DCMAKE_C_FLAGS="-I$PREFIX/include $SDL_INCLUDE_FLAG -pthread -static-libgcc" \
-    -DCMAKE_CXX_FLAGS="-I$PREFIX/include $SDL_INCLUDE_FLAG -pthread -static-libgcc -static-libstdc++" \
-    -DCMAKE_EXE_LINKER_FLAGS="-L$PREFIX/lib -lwinpthread -lfnmatchcompat -static-libgcc -static-libstdc++ -mconsole" \
+    -DCMAKE_C_FLAGS="-I$PREFIX/include $SDL_INCLUDE_FLAG -DSDL_MAIN_HANDLED -pthread -static-libgcc" \
+    -DCMAKE_CXX_FLAGS="-I$PREFIX/include $SDL_INCLUDE_FLAG -DSDL_MAIN_HANDLED -pthread -static-libgcc -static-libstdc++" \
+    -DCMAKE_EXE_LINKER_FLAGS="-L$PREFIX/lib -lSDL2 -lwinpthread -lfnmatchcompat -static-libgcc -static-libstdc++ -mconsole" \
     -DCMAKE_SHARED_LINKER_FLAGS="-L$PREFIX/lib -lwinpthread -lfnmatchcompat -static-libgcc -static-libstdc++" \
     -DCMAKE_THREAD_LIBS_INIT="-lwinpthread" \
     -DCMAKE_HAVE_THREADS_LIBRARY=ON \
