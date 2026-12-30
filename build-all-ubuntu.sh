@@ -1011,25 +1011,59 @@ PYEOF
     fi
   else
     echo "  [WARN] SDL2 incomplete (header=${SDL_H_FOUND:-MISSING}, lib=${SDL_LIB_FOUND:-MISSING}) -> disabling MOD_SDL2 and patching melt.c to build headless without SDL2"
+    echo "  [diag] pkg-config files in $PREFIX:"
+    find "$PREFIX" -name "*.pc" 2>/dev/null | sort || true
+    echo "  [diag] avformat / sdl2 files in $PREFIX:"
+    find "$PREFIX" \( -iname "*avformat*" -o -iname "*sdl2*" \) 2>/dev/null | head -40 || true
     # MLT 7 src/melt/melt.c unconditionally includes <SDL.h> on _WIN32 to call SDL_PollEvent.
-    # Guard it cleanly when SDL2 is unavailable so headless melt.exe still compiles and links.
+    # Guard both the include AND the full brace-matched while (SDL_PollEvent(...)) { ... } block.
     python3 - << 'PYEOF'
 import pathlib, re
 p = pathlib.Path("../src/melt/melt.c")
 if p.exists():
     text = p.read_text()
     if "MLT_HEADLESS_NO_SDL" not in text:
-        text = text.replace("#include <SDL.h>", "/* MLT_HEADLESS_NO_SDL */\n#ifdef HAVE_SDL2\n#include <SDL.h>\n#endif")
-        text = re.sub(
-            r'while\s*\(\s*SDL_PollEvent\s*\([^)]*\)\s*\)\s*\{[^}]*\}',
-            '/* MLT_HEADLESS_NO_SDL: SDL_PollEvent disabled */',
-            text,
-            flags=re.S,
+        text = text.replace(
+            "#include <SDL.h>",
+            "/* MLT_HEADLESS_NO_SDL */\n#ifdef HAVE_SDL2\n#include <SDL.h>\n#endif",
         )
-        # Fallback if SDL_PollEvent appears in an if() or standalone call
-        text = re.sub(r'\bSDL_PollEvent\s*\([^)]*\)', '0', text)
+        # Properly brace-match while (SDL_PollEvent(...)) { ... }
+        m = re.search(r'while\s*\(\s*SDL_PollEvent\s*\([^)]*\)\s*\)\s*\{', text)
+        while m:
+            start = m.start()
+            depth = 0
+            end = None
+            for i in range(m.end() - 1, len(text)):
+                if text[i] == '{':
+                    depth += 1
+                elif text[i] == '}':
+                    depth -= 1
+                    if depth == 0:
+                        end = i + 1
+                        break
+            if end is None:
+                break
+            text = (
+                text[:start]
+                + "#ifdef HAVE_SDL2\n"
+                + text[start:end]
+                + "\n#endif\n"
+                + text[end:]
+            )
+            m = re.search(r'while\s*\(\s*SDL_PollEvent\s*\([^)]*\)\s*\)\s*\{', text[end + 25:])
+            if m:
+                offset = end + 25
+                m = re.search(r'while\s*\(\s*SDL_PollEvent\s*\([^)]*\)\s*\)\s*\{', text[offset:])
+                break
+        # Wrap any standalone SDL_Event declarations inside #ifdef HAVE_SDL2
+        text = re.sub(
+            r'^(\s*SDL_Event\b[^;]*;)',
+            r'#ifdef HAVE_SDL2\n\1\n#endif',
+            text,
+            flags=re.M,
+        )
         p.write_text(text)
-        print("  [patch] src/melt/melt.c patched for headless build without SDL2")
+        print("  [patch] src/melt/melt.c patched for headless build without SDL2 (brace-matched)")
 PYEOF
   fi
 
