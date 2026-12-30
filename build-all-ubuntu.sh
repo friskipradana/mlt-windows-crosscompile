@@ -1010,7 +1010,27 @@ PYEOF
       printf '\n# SDL_LIB_FULLPATH_PATCH\ntarget_link_libraries(melt PRIVATE "%s")\n' "$SDL_LIB_FOUND" >> "$SRC/mlt-win/src/melt/CMakeLists.txt"
     fi
   else
-    echo "  [WARN] SDL2 incomplete (header=${SDL_H_FOUND:-MISSING}, lib=${SDL_LIB_FOUND:-MISSING}) -> disabling MOD_SDL2 and SDL.h for melt"
+    echo "  [WARN] SDL2 incomplete (header=${SDL_H_FOUND:-MISSING}, lib=${SDL_LIB_FOUND:-MISSING}) -> disabling MOD_SDL2 and patching melt.c to build headless without SDL2"
+    # MLT 7 src/melt/melt.c unconditionally includes <SDL.h> on _WIN32 to call SDL_PollEvent.
+    # Guard it cleanly when SDL2 is unavailable so headless melt.exe still compiles and links.
+    python3 - << 'PYEOF'
+import pathlib, re
+p = pathlib.Path("../src/melt/melt.c")
+if p.exists():
+    text = p.read_text()
+    if "MLT_HEADLESS_NO_SDL" not in text:
+        text = text.replace("#include <SDL.h>", "/* MLT_HEADLESS_NO_SDL */\n#ifdef HAVE_SDL2\n#include <SDL.h>\n#endif")
+        text = re.sub(
+            r'while\s*\(\s*SDL_PollEvent\s*\([^)]*\)\s*\)\s*\{[^}]*\}',
+            '/* MLT_HEADLESS_NO_SDL: SDL_PollEvent disabled */',
+            text,
+            flags=re.S,
+        )
+        # Fallback if SDL_PollEvent appears in an if() or standalone call
+        text = re.sub(r'\bSDL_PollEvent\s*\([^)]*\)', '0', text)
+        p.write_text(text)
+        print("  [patch] src/melt/melt.c patched for headless build without SDL2")
+PYEOF
   fi
 
   # FIX: -static-libgcc -static-libstdc++ ditambahkan di EXE/SHARED linker
