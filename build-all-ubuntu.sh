@@ -39,7 +39,9 @@ JOBS=$(( $(nproc) > 2 ? $(nproc) - 1 : 2 ))
 
 export PKG_CONFIG_PATH="$PREFIX/lib/pkgconfig:$PREFIX/share/pkgconfig"
 export PKG_CONFIG_LIBDIR="$PREFIX/lib/pkgconfig:$PREFIX/share/pkgconfig"
-export PKG_CONFIG_SYSROOT_DIR="$PREFIX"
+# Do NOT set PKG_CONFIG_SYSROOT_DIR="$PREFIX" when .pc files already have full absolute prefix=$PREFIX
+# (otherwise pkg-config prepends $PREFIX twice and breaks libavformat/sdl2 lookups).
+unset PKG_CONFIG_SYSROOT_DIR
 
 # Propagate flags ke semua build
 # FIX: -static-libgcc / -static-libstdc++ ditambahkan di CFLAGS/CXXFLAGS
@@ -666,6 +668,12 @@ build_ffmpeg() {
     "ffmpeg-$FFMPEG_VERSION.tar.gz"
   [ -d "ffmpeg-$FFMPEG_VERSION" ] || tar -xzf "ffmpeg-$FFMPEG_VERSION.tar.gz"
 
+  # Cache guard: rebuild FFmpeg if .build_done exists in cache but libavformat.pc or avformat DLL is missing
+  if [ -f "$SRC/ffmpeg-$FFMPEG_VERSION/.build_done" ] && [ ! -f "$PREFIX/lib/pkgconfig/libavformat.pc" ]; then
+    echo "  [info] FFmpeg .build_done ada tapi libavformat.pc tidak ada di $PREFIX/lib/pkgconfig, rebuild FFmpeg..."
+    rm -f "$SRC/ffmpeg-$FFMPEG_VERSION/.build_done"
+  fi
+
   if [ -f "$SRC/ffmpeg-$FFMPEG_VERSION/.build_done" ]; then
     echo "  [skip] FFmpeg"
   else
@@ -690,6 +698,14 @@ build_ffmpeg() {
     touch ".build_done"
     cd "$SRC"
   fi
+
+  # Verify FFmpeg pkg-config files immediately so we fail fast instead of silently disabling avformat in MLT
+  if [ ! -f "$PREFIX/lib/pkgconfig/libavformat.pc" ]; then
+    echo "  [ERROR] libavformat.pc tidak ditemukan di $PREFIX/lib/pkgconfig!"
+    find "$PREFIX" -iname "*avformat*" 2>/dev/null | head -20 || true
+    exit 1
+  fi
+  echo "  [VERIFIED] pkg-config libavformat: $(PKG_CONFIG_LIBDIR="$PREFIX/lib/pkgconfig" pkg-config --modversion libavformat)"
   echo "[OK] FFmpeg"
 }
 
@@ -1110,6 +1126,7 @@ PYEOF
     -DMLT_BUILD_TESTS=OFF \
     -DMLT_BUILD_EXAMPLES=OFF \
     -DWINDOWS_DEPLOY=OFF \
+    -DMOD_AVFORMAT=ON \
     -DMOD_QT5=OFF \
     -DMOD_QT6=OFF \
     -DMOD_GLAXNIMATE=OFF \
