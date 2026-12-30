@@ -49,6 +49,8 @@ export PKG_CONFIG_SYSROOT_DIR="$PREFIX"
 export CFLAGS="-I$PREFIX/include -pthread -static-libgcc"
 export CXXFLAGS="-I$PREFIX/include -pthread -static-libgcc -static-libstdc++"
 export LDFLAGS="-L$PREFIX/lib -lwinpthread -static-libgcc -static-libstdc++"
+# GitHub Actions ubuntu-latest ships CMake 4.x which drops compatibility < 3.5.
+export CMAKE_POLICY_VERSION_MINIMUM=3.5
 
 mkdir -p "$SRC" "$PREFIX/lib" "$PREFIX/bin" "$PREFIX/include"
 
@@ -217,6 +219,7 @@ cmake_build() {
     -DCMAKE_FIND_ROOT_PATH_MODE_INCLUDE=ONLY \
     -DCMAKE_FIND_ROOT_PATH_MODE_PROGRAM=NEVER \
     -DBUILD_SHARED_LIBS=ON \
+    -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
     -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY \
     -DCMAKE_C_FLAGS="-I$PREFIX/include -static-libgcc" \
     -DCMAKE_CXX_FLAGS="-I$PREFIX/include -static-libgcc -static-libstdc++" \
@@ -963,6 +966,7 @@ build_mlt() {
     -DCMAKE_FIND_ROOT_PATH_MODE_PROGRAM=NEVER \
     -DCMAKE_BUILD_TYPE=Release \
     -DBUILD_SHARED_LIBS=ON \
+    -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
     -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY \
     -DCMAKE_C_FLAGS="-I$PREFIX/include -pthread -static-libgcc" \
     -DCMAKE_CXX_FLAGS="-I$PREFIX/include -pthread -static-libgcc -static-libstdc++" \
